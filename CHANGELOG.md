@@ -6,16 +6,97 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
+
+## [1.0.0] – 2026-12-05
+
+Decider modules, preprocessor modules and protocols written for 1.0.0-rc2 need updating; see
+"Breaking changes" below and the READMEs in `bundled_projects/template/`.
+
+### Breaking changes
+- Protocols now require an `execution` section with `minimum_trial_interval` (seconds between
+  consecutive trials) and `repeat_failed_trials` (whether a failed trial is repeated or skipped).
+- Decider configuration:
+  - Removed `pulse_lockout_duration`; use `execution.minimum_trial_interval` in the protocol instead.
+    Periodic processing is suppressed until the interval has elapsed since the start of the previous attempt.
+  - Removed `periodic_processing_enabled` and `first_periodic_processing_at`. Periodic processing is
+    always enabled; `periodic_processing_interval` is optional and defaults to 0.1 s.
+  - Removed `pulse_processor` and `event_processor`. Define `process_pulse()` and `process_event()`
+    methods on the decider instead, and set custom windows with `pulse_sample_window` and `event_sample_window`.
+- Decider methods:
+  - Replaced the `pulse_count` argument with `trial_in_stage` (zero-based trial index within the
+    stage, advancing only on successful trials) in `process_periodic`, `process_pulse` and `process_event`.
+  - `trigger_offset` is only accepted from `process_periodic()` (or `prepare_trial()`); returning it
+    from pulse or event processing is an error.
+  - Targeted pulses use `time_offset` relative to `reference_time` instead of absolute `time`.
+- `subject_id` is now an integer (1–999) in decider, preprocessor and presenter constructors.
+- Presenter returning `False` from a stimulus method now aborts the session.
+- Renamed "timing offset" back to "timing error" in global configuration, attempt traces and exported data.
+- Moved documentation from `md/` to `docs/`.
+
+### Added
+- Added protocol `task` elements and the decider `process_task(task_name)` hook for blocking work
+  between stages (for example, training a classifier). Tasks can serve as `wait_until` anchors.
+- Added the optional decider hook `prepare_trial(stage_name, trial_in_stage)`, called at the start of
+  each inter-trial interval. Use it for slow setup (such as arming a TMS device), or return a `trigger_offset`
+  to schedule the trial's pulse upfront (predetermined, open-loop timing).
+- Added trial retry: `process_pulse()` can return `invalid_trial: True`, and stages can cap invalid
+  trials with `max_failures`.
+- Added runtime parameters: protocols can declare `runtime_parameters` that are filled in the UI
+  before the session starts (remembered per subject) and passed to the decider constructor as `runtime_params`.
+- Added importer for external BrainVision recordings into EEG simulator datasets.
+- Added configurable playback speed for the EEG simulator.
+- Added MagVenture TMS control and a mock MagVenture device, with example deciders
+  (`example_magventure.py`, `example_predetermined.py`, `example_task.py`, `example_params.py`).
+- Added trigger simulator for testing the pipeline without hardware.
+- Added a pipeline view to the UI showing the data flow and the state of each module.
+- Added a processing-time display, latency breakdown and attempt/trial information to the UI.
+- Added tracking and display of failed pulses.
+- Added a disk-space check before a session starts, with clearer warnings in the UI.
+- Added `File → Quit` to the UI menu.
+- Added the `update-neurosimo` script for updating an installation, and `run-tests.sh` for running the test suite.
+- Added NumPy to the preprocessor environment and model-training libraries to the decider environment.
+- Added README for the EEG simulator dataset format, a ROS topic/service inventory (`docs/topics.md`),
+  and documentation for the existing `events` and `coil_target` decider return values.
+- Added UI screenshot to README.md.
+
 ### Changed
-- Show the fixation cross as the default screen in the detached participant view, instead of leaving it blank outside rests and tasks.
+- Revamped the UI layout: reorganized panels, pipeline view, dark modals, more consistent fonts,
+  spacing and alignment, and the Electron app zoomed to 110%.
+- Show the fixation cross as the default screen in the detached participant view, instead of leaving it
+  blank outside rests and tasks.
+- Session configuration is compiled in the back end and passed in the `StartSession` call; system
+  configuration is set through a service. UI configuration is persisted locally.
+- Notes and runtime parameters are scoped per subject in the UI.
+- Periodic processing is no longer skipped under backpressure.
+- Increased the decider EEG queue to 2 minutes, and set OMP/NumExpr/MKL thread counts to 1 in the decider container.
+- Containers run with the host user's UID and GID.
+- The Ansible playbook disables system suspend.
 
 ### Fixed
+- Fixed the decider ignoring a pulse when the preprocessor marked the sample as invalid.
+- Fixed off-by-one sample windows caused by floating-point imprecision, and enforced EEG sample timestamps onto the sampling grid.
+- Fixed sample buffers being overwritten while still referenced.
+- Fixed data races in decider and preprocessor logging.
+- Fixed the decider not restarting automatically after SIGABRT.
+- Fixed a missing EEG acquisition latency in the total latency.
+- Fixed zero timing error being confused with a missing value.
+- Fixed discrepancies between attempt traces and session export, and the bit-rotted session exporter.
+- Fixed the session manager not failing when the EEG device is unavailable, and the UI falling back to the simulator in that case.
+- Fixed crashes with an empty simulator dataset, with an invalid session configuration, and when a protocol fails to load.
+- Fixed hot-plugged USB devices not being visible to the decider.
+- Fixed project switching issues: stale data source, dataset and import information, races in project publishing, and flickering in the UI.
 - Fixed the detached participant view staying open after the main window is closed.
+- Fixed the pybind11/NumPy 2.x ABI mismatch.
+- Fixed numerous smaller UI issues.
 
-## [1.0.0-rc2] – 2026-05-14
+## [1.0.0-rc2] – 2026-04-09
 ### Changed
-- Renamed `pulse_count` to `trial_count` in decider methods.
-- Do not allow defining custom names for pulse and event processing methods.
+- Updated mne to 1.12.0, and TensorFlow and NumPy in the decider image.
+
+### Fixed
+- Fixed Python dependencies in the decider image.
+- Fixed the presenter not having access to `/dev/dri`.
+- Fixed the UI marking the presenter as stale too eagerly.
 
 ## [1.0.0-rc1] – 2026-04-08
 ### Added
@@ -29,7 +110,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added richer decision diagnostics in `DecisionTrace` and UI (status, decision-path latency, stimulation horizon, strict horizon, timing/loopback limits).
 - Added component health and heartbeat reporting plus disk-space status display in the UI.
 - Added session and module fingerprints to recording metadata and UI.
-- Added experimental support for targeted pulses from decider.
 - Added pulse count to decider methods.
 - Added support for targeted pulses from decider.
 
@@ -62,7 +142,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removed legacy session manager/recorder/batcher/message types and outdated mTMS-era code paths that no longer match the current architecture.
 - Removed outdated setup/runtime artifacts, including legacy docker-compose usage and obsolete installation/configuration traces.
 
-## [0.2.0] – 2025-12-04
+## [0.2.0] – 2025-12-07
 
 ### Deprecated
 - mTMS support is deprecated as of v0.2.0. Future versions will not maintain mTMS compatibility. Users requiring mTMS integration should fork from v0.2.0.
@@ -105,7 +185,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial release of NeuroSimo
 
-[Unreleased]: https://github.com/your-org/neurosimo/compare/v1.0.0-rc1...HEAD
-[1.0.0-rc1]: https://github.com/your-org/neurosimo/compare/v0.2.0...v1.0.0-rc1
-[0.2.0]: https://github.com/your-org/neurosimo/releases/tag/v0.2.0
-[0.1.0]: https://github.com/your-org/neurosimo/releases/tag/v0.1.0
+[Unreleased]: https://github.com/neurosimo/neurosimo/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/neurosimo/neurosimo/releases/tag/v1.0.0
+[1.0.0-rc2]: https://github.com/neurosimo/neurosimo/releases/tag/v1.0.0-rc2
+[1.0.0-rc1]: https://github.com/neurosimo/neurosimo/releases/tag/v1.0.0-rc1
+[0.2.0]: https://github.com/neurosimo/neurosimo/releases/tag/v0.2.0
+[0.1.0]: https://github.com/neurosimo/neurosimo/releases/tag/v0.1.0
